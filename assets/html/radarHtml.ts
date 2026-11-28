@@ -619,10 +619,14 @@ var TW_POLL=5*60*1000;        /* index.json の確認間隔（配信は10分ご�
 var TW_MATCH_MS=15*60*1000;   /* 日本側フレームとの許容時刻差（超えたら台湾は非表示） */
 var TW_OPACITY=0.75;
 /* [台湾]・[台湾観測]のON/OFFの保存キー。既定をONにした2026-11-08にV2へ変更（それ以前に保存されたOFFを一度リセットするため） */
-var TW_KEY='twOnV2',TW_OBS_KEY='twObsOnV2';
+var TW_KEY='twOnV3',TW_OBS_KEY='twObsOnV2';  /* [台湾]はレート制限対策で既定OFFに戻した（2026-11-28）ためV3へ変更 */
 /* 保存が無い初回はON。ユーザーが自分でOFFにした（'0'が保存された）場合だけOFFのまま */
 function twDefaultOn(key){
   try{return localStorage.getItem(key)!=='0';}catch(e){return true;}
+}
+/* [台湾]レーダーは既定OFF。ユーザーがONにした（'1'が保存された）場合だけONのまま */
+function twRadarSavedOn(){
+  try{return localStorage.getItem(TW_KEY)==='1';}catch(e){return false;}
 }
 var twOn=false,twFrames=[],twPollId=null,twBusy=false,twErr=false,twAttrText='';
 
@@ -1533,8 +1537,8 @@ window.onSlider=function(v){
     if(s.lat!=null&&s.zoom!=null)map.setView([s.lat,s.lng],s.zoom);
   }
   buildFrames(true);  /* 常に現在のビューを維持して構築 */
-  /* 台湾レーダー・台湾観測: 既定はON（前回ユーザーがOFFにした場合だけOFFのまま） */
-  if(twDefaultOn(TW_KEY))twSet(true);
+  /* 台湾レーダー: 既定OFF（前回ユーザーがONにした場合だけON）／台湾観測: 既定ON（前回OFFにした場合だけOFF） */
+  if(twRadarSavedOn())twSet(true);
   if(twDefaultOn(TW_OBS_KEY))twObsSet(true);
   updateAutoUI();
   scheduleAuto();
