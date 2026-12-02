@@ -37,6 +37,11 @@ select{padding:3px 4px;border:1px solid #4a90e2;background:#1a3a5c;color:#e0e0e0
 .leg-row{display:flex;align-items:center;gap:5px;margin-bottom:1px}
 .leg-sw{width:22px;height:13px;flex-shrink:0;border:1px solid rgba(255,255,255,0.2)}
 .leg-lb{font-size:11px;color:#e0e0e0;min-width:24px}
+/* 幅の広い画面では地図を後ろに回し、再生操作を上の操作パネル直下に置く */
+@media (min-width:768px){
+  #map{order:1}
+  #legendPanel{bottom:6px}
+}
 </style>
 </head>
 <body>

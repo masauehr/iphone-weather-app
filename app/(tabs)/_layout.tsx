@@ -1,6 +1,6 @@
 import { Tabs } from 'expo-router';
 import React from 'react';
-import { Platform } from 'react-native';
+import { Platform, useWindowDimensions } from 'react-native';
 
 import { HapticTab } from '@/components/haptic-tab';
 import { IconSymbol } from '@/components/ui/icon-symbol';
@@ -10,6 +10,9 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 
 export default function TabLayout() {
   const colorScheme = useColorScheme();
+  /* PCなど幅の広いweb表示ではタブを上部に置く */
+  const { width } = useWindowDimensions();
+  const isWideWeb = Platform.OS === 'web' && width >= 768;
 
   return (
     <Tabs
@@ -19,7 +22,10 @@ export default function TabLayout() {
         /* SDK58でpressColorの型(null許容)が食い違うためキャストで回避 */
         tabBarButton: HapticTab as any,
         /* webではラベルが画面外に切れないよう高さを確保 */
-        tabBarStyle: Platform.OS === 'web' ? { height: 60, paddingBottom: 8 } : undefined,
+        tabBarPosition: isWideWeb ? 'top' : 'bottom',
+        tabBarStyle: Platform.OS === 'web'
+          ? { height: 60, paddingBottom: isWideWeb ? 0 : 8 }
+          : undefined,
       }}>
       <Tabs.Screen
         name="index"

@@ -41,6 +41,11 @@ button.act-relief{background:#6d4c41;border-color:#a1887f;color:#fff}
 #legendPanel{position:fixed;bottom:64px;left:6px;z-index:900;background:rgba(10,30,60,0.95);border:1px solid #4a90e2;border-radius:8px;padding:6px 8px;display:none;max-width:240px}
 .leg-hdr{font-size:11px;font-weight:bold;color:#90caf9;display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
 .leg-img{width:224px;height:auto;display:block}
+/* 幅の広い画面では地図を後ろに回し、再生操作を上の操作パネル直下に置く */
+@media (min-width:768px){
+  #map{order:1}
+  #legendPanel{bottom:6px}
+}
 </style>
 </head>
 <body>
