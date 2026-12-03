@@ -20,18 +20,18 @@ button:disabled{opacity:0.35;border-color:#555}
 #autoStatus{font-size:10px;color:#81c784;margin-left:4px}
 #autoStatus.paused{color:#ffb74d}
 #map{flex:1;background:#000;touch-action:none}
-#bottom{padding:4px 6px;background:#0f3460;flex-shrink:0}
-#sliderRow{display:flex;align-items:center;gap:6px;margin-bottom:3px}
-#frameSlider{flex:1;accent-color:#4a90e2;height:24px;cursor:pointer}
+#bottom{padding:3px 6px;background:#0f3460;flex-shrink:0}
+#sliderRow{display:flex;align-items:center;gap:6px}
+#frameSlider{flex:1;accent-color:#4a90e2;height:20px;margin:0;cursor:pointer}
 #frameLabel{font-size:10px;white-space:nowrap;color:#90caf9;min-width:36px;text-align:right}
-#loadRow{display:flex;align-items:center;gap:6px;height:14px}
+#loadRow{display:flex;align-items:center;gap:6px;height:12px}
 .load-bar{flex:1;height:4px;background:#333;border-radius:2px;overflow:hidden}
 .load-bar-fill{height:100%;background:#4a90e2;transition:width 0.2s;width:0%}
 #loadStatus{font-size:10px;color:#aaa;min-width:120px}
 .sep{color:#555;font-size:10px}
 select{padding:3px 4px;border:1px solid #4a90e2;background:#1a3a5c;color:#e0e0e0;border-radius:4px;font-size:11px}
 #legendBtn.active{background:#4a90e2;color:#fff;border-color:#4a90e2}
-#legendPanel{position:fixed;bottom:60px;left:6px;z-index:900;background:rgba(10,30,60,0.93);border:1px solid #4a90e2;border-radius:8px;padding:6px 8px;display:none}
+#legendPanel{position:fixed;bottom:49px;left:6px;z-index:900;background:rgba(10,30,60,0.93);border:1px solid #4a90e2;border-radius:8px;padding:6px 8px;display:none}
 .leg-title{font-size:11px;font-weight:bold;color:#90caf9;display:flex;justify-content:space-between;align-items:center;margin-bottom:3px}
 .leg-unit{font-size:9px;color:#aaa;text-align:right;margin-bottom:2px}
 .leg-row{display:flex;align-items:center;gap:5px;margin-bottom:1px}
@@ -131,8 +131,8 @@ select{padding:3px 4px;border:1px solid #4a90e2;background:#1a3a5c;color:#e0e0e0
 
 <div id="bottom">
   <div id="sliderRow">
-    <button style="padding:4px 10px" onclick="onPlay()">▶</button>
-    <button style="padding:4px 10px" onclick="onPause()">⏸</button>
+    <button style="height:20px;padding:0 10px;line-height:18px" onclick="onPlay()">▶</button>
+    <button style="height:20px;padding:0 10px;line-height:18px" onclick="onPause()">⏸</button>
     <input id="frameSlider" type="range" min="0" max="0" value="0" oninput="onSlider(this.value)"/>
     <span id="frameLabel">0/0</span>
   </div>
