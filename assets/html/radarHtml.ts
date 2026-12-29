@@ -38,6 +38,11 @@ select{padding:3px 4px;border:1px solid #4a90e2;background:#1a3a5c;color:#e0e0e0
 .leg-sw{width:22px;height:13px;flex-shrink:0;border:1px solid rgba(255,255,255,0.2)}
 .leg-lb{font-size:11px;color:#e0e0e0;min-width:24px}
 #toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:3000;background:rgba(10,30,60,0.94);border:1px solid #4a90e2;border-radius:8px;padding:8px 14px;font-size:13px;display:none;pointer-events:none;text-align:center;max-width:90%}
+#vidBox{position:fixed;left:0;top:0;right:0;bottom:0;z-index:2500;background:rgba(5,15,30,0.95);display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:10px}
+#vidMsg{font-size:13px;text-align:center}
+#vidView{flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center}
+#vidView canvas,#vidView video{max-width:100%;max-height:100%}
+#vidBtns button{font-size:14px;padding:8px 24px;margin:0 6px}
 /* 幅の広い画面では地図を後ろに回し、再生操作を上の操作パネル直下に置く */
 @media (min-width:768px){
   #map{order:1}
@@ -91,6 +96,7 @@ select{padding:3px 4px;border:1px solid #4a90e2;background:#1a3a5c;color:#e0e0e0
     <span class="sep">|</span>
     <button onclick="copyShot()" title="表示中の地図を画像としてクリップボードにコピー">コピー</button>
     <button onclick="saveShot()" title="表示中の地図を画像として保存">保存</button>
+    <button onclick="saveVideo()" title="アニメーション1周分を動画にして保存">動画</button>
   </div>
   <div class="ctrl-row">
     <div class="btn-group">
@@ -133,6 +139,14 @@ select{padding:3px 4px;border:1px solid #4a90e2;background:#1a3a5c;color:#e0e0e0
 
 <div id="map"></div>
 <div id="toast"></div>
+<div id="vidBox">
+  <div id="vidMsg"></div>
+  <div id="vidView"></div>
+  <div id="vidBtns">
+    <button id="vidSave" onclick="storeVideo()">保存</button>
+    <button id="vidClose" onclick="closeVideo()">中止</button>
+  </div>
+</div>
 
 <div id="bottom">
   <div id="sliderRow">
@@ -279,6 +293,8 @@ var currentArea='jp',currentBand='ETC',displayMode='both';
 var _wasPlaying=false;
 var currentNativeMax=10;
 var timeRangeHours=2;
+var vid=null;         /* 動画の作成中・保存待ちの状態 */
+var amedasDoneJst=''; /* アメダスの描画（または失敗）が済んだ時刻 */
 var historicalOffsetMin=0;
 function isHistoricalMode(){return historicalOffsetMin>0;}
 
@@ -1037,7 +1053,7 @@ function autoLoop(){
   updateAutoUI();
   if(pauseAt>0&&Date.now()-pauseAt<PAUSE_DURATION){scheduleAuto();return;}
   if(pauseAt>0){pauseAt=0;updateAutoUI();}
-  if(isLoading){scheduleAuto();return;}
+  if(isLoading||vid){scheduleAuto();return;}
 
   var params=AREA_PARAMS[currentArea];
   var satFactor=Math.max(1,Math.round(timeRangeHours*3600/(FIXED_FRAME_COUNT*params.interval)));
@@ -1479,7 +1495,7 @@ function doUpdateAmedas(){
   elS.textContent='取得中…';
 
   function afterStations(){
-    if(amedasDataCache[jst]){renderAmedas(amedasDataCache[jst]);return;}
+    if(amedasDataCache[jst]){renderAmedas(amedasDataCache[jst]);amedasDoneJst=jst;return;}
     var xhr=new XMLHttpRequest();
     xhr.open('GET','https://www.jma.go.jp/bosai/amedas/data/map/'+jst+'.json');
     xhr.onload=function(){
@@ -1491,9 +1507,10 @@ function doUpdateAmedas(){
         amedasDataCache[jst]=data;
         amedasCacheKeys.push(jst);
         renderAmedas(data);
-      }else{elS.textContent='取得失敗';}
+        amedasDoneJst=jst;
+      }else{elS.textContent='取得失敗';amedasDoneJst=jst;}
     };
-    xhr.onerror=function(){elS.textContent='取得失敗';};
+    xhr.onerror=function(){elS.textContent='取得失敗';amedasDoneJst=jst;};
     xhr.send();
   }
 
@@ -1665,13 +1682,13 @@ function shotTitle(){
   var d=f.time;
   return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate())+' '+parts.join(' / ')+' JST';
 }
-function makeShot(){
+function makeShot(maxPixels){
   var mapEl=document.getElementById('map');
   var rect=mapEl.getBoundingClientRect();
   var origin={left:rect.left+mapEl.clientLeft,top:rect.top+mapEl.clientTop};
   var w=mapEl.clientWidth,h=mapEl.clientHeight;
   /* iPhoneのメモリと canvas の上限を考えて約800万画素までに抑える */
-  var scale=Math.min(window.devicePixelRatio||1,2,Math.sqrt(8000000/(w*(h+80))));
+  var scale=Math.min(window.devicePixelRatio||1,2,Math.sqrt((maxPixels||8000000)/(w*(h+80))));
   var cv=document.createElement('canvas'),ctx=cv.getContext('2d');
   /* 出典（地図右下の表示と同じ内容。先頭の Leaflet 表記は除く） */
   var attr=map.attributionControl.getContainer().textContent;
@@ -1733,14 +1750,11 @@ function shotDownload(blob,name){
   a.href=url;a.download=name;
   document.body.appendChild(a);a.click();document.body.removeChild(a);
   setTimeout(function(){URL.revokeObjectURL(url);},60000);
-  toast('画像を保存しました');
+  toast('保存しました');
 }
-window.saveShot=function(){
-  if(!shotReady())return;
-  var blob,name=shotName();
-  try{blob=shotBlob();}catch(e){toast('画像を作れませんでした');return;}
-  /* スマホは共有シート（写真に保存など）、PCはダウンロード */
-  var file=window.File?new File([blob],name,{type:'image/png'}):null;
+/* スマホは共有シート（写真に保存など）、PCはダウンロード。タップ直後に呼ぶこと */
+function shotStore(blob,name){
+  var file=window.File?new File([blob],name,{type:blob.type}):null;
   if(file&&window.matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[file]})){
     navigator.share({files:[file]}).catch(function(e){
       if(e.name!=='AbortError')shotDownload(blob,name);
@@ -1748,7 +1762,132 @@ window.saveShot=function(){
     return;
   }
   shotDownload(blob,name);
+}
+window.saveShot=function(){
+  if(!shotReady())return;
+  var blob,name=shotName();
+  try{blob=shotBlob();}catch(e){toast('画像を作れませんでした');return;}
+  shotStore(blob,name);
 };
+
+/* ── 動画の保存 ── */
+/* 1) 各コマを表示して画像にする → 2) その画像を再生速度どおりに描きながら録画する */
+var VIDEO_PIXELS=1200000;  /* 1コマの上限画素数（iPhoneのメモリ対策） */
+function videoType(){
+  var list=['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'],i;
+  for(i=0;i<list.length;i++)if(MediaRecorder.isTypeSupported(list[i]))return list[i];
+  return '';
+}
+function vidMsg(t){document.getElementById('vidMsg').textContent=t;}
+/* 条件が整うまで待つ（最長8秒で打ち切り） */
+function vidWait(v,cond,next){
+  var t0=Date.now();
+  setTimeout(function check(){
+    if(vid!==v)return;
+    if(cond()||Date.now()-t0>8000){next();return;}
+    setTimeout(check,100);
+  },150);
+}
+function vidFrameReady(){
+  var sl=satLayers[currentIdx],rl=prevRadarIdx>=0?radarLayers[prevRadarIdx]:null;
+  if(sl&&sl.isLoading())return false;
+  if(rl&&rl.isLoading())return false;
+  if(amedasOn&&map.getZoom()>=6&&amedasDoneJst!==fmtJst(satFrames[currentIdx].time))return false;
+  return true;
+}
+function vidCapture(v,i){
+  if(vid!==v)return;
+  if(i>=satFrames.length){vidRecord(v);return;}
+  vidMsg('コマを準備中 '+(i+1)+'/'+satFrames.length);
+  showFrame(i);
+  vidWait(v,vidFrameReady,function(){
+    try{v.frames.push(makeShot(VIDEO_PIXELS));}
+    catch(e){closeVideo();toast('画像を作れませんでした');return;}
+    vidCapture(v,i+1);
+  });
+}
+function vidRecord(v){
+  var cv=document.createElement('canvas'),ctx=cv.getContext('2d');
+  /* H.264 は縦横が偶数である必要がある */
+  cv.width=v.frames[0].width-v.frames[0].width%2;
+  cv.height=v.frames[0].height-v.frames[0].height%2;
+  ctx.drawImage(v.frames[0],0,0);
+  document.getElementById('vidView').appendChild(cv);
+  var chunks=[],type=videoType();
+  try{
+    v.rec=new MediaRecorder(cv.captureStream(30),type?{mimeType:type,videoBitsPerSecond:6000000}:{});
+  }catch(e){closeVideo();toast('録画を始められませんでした');return;}
+  v.rec.ondataavailable=function(e){if(e.data&&e.data.size)chunks.push(e.data);};
+  v.rec.onstop=function(){
+    if(vid!==v)return;
+    var mime=(v.rec.mimeType||type||'video/webm').split(';')[0];
+    vidDone(v,new Blob(chunks,{type:mime}));
+  };
+  /* コマごとの表示時間は画面の再生と同じ（最後のコマは1秒） */
+  var ends=[],total=0,i;
+  for(i=0;i<v.frames.length;i++){total+=i===v.frames.length-1?1000:SPEEDS[speedIdx];ends.push(total);}
+  vidMsg('録画中（約'+Math.ceil(total/1000)+'秒）');
+  v.rec.start();
+  var t0=Date.now();
+  v.timer=setInterval(function(){
+    var t=Date.now()-t0,k=0;
+    while(k<ends.length-1&&t>=ends[k])k++;
+    ctx.drawImage(v.frames[k],0,0);  /* 同じ絵でも描き直さないと録画されない */
+    if(t>=total){clearInterval(v.timer);v.rec.stop();}
+  },33);
+}
+function vidDone(v,blob){
+  vidFree(v);
+  if(!blob.size){closeVideo();toast('動画を作れませんでした');return;}
+  v.blob=blob;
+  v.name=v.base+(blob.type.indexOf('mp4')>=0?'.mp4':'.webm');
+  var view=document.getElementById('vidView');
+  view.textContent='';
+  var el=document.createElement('video');
+  el.muted=true;el.loop=true;el.autoplay=true;el.controls=true;
+  el.setAttribute('playsinline','');
+  v.url=URL.createObjectURL(blob);el.src=v.url;
+  view.appendChild(el);
+  vidMsg('動画ができました。「保存」を押してください');
+  document.getElementById('vidSave').style.display='';
+  document.getElementById('vidClose').textContent='閉じる';
+}
+function vidFree(v){
+  v.frames.forEach(function(c){c.width=0;c.height=0;});
+  v.frames=[];
+}
+window.saveVideo=function(){
+  if(vid||!shotReady())return;
+  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){
+    toast('このブラウザは動画の作成に対応していません');return;
+  }
+  var v={frames:[],idx:currentIdx,playing:playing,base:shotName().replace('.png','')};
+  vid=v;
+  pause();
+  document.getElementById('vidView').textContent='';
+  document.getElementById('vidSave').style.display='none';
+  document.getElementById('vidClose').textContent='中止';
+  document.getElementById('vidBox').style.display='flex';
+  vidCapture(v,0);
+};
+window.storeVideo=function(){if(vid&&vid.blob)shotStore(vid.blob,vid.name);};
+window.closeVideo=function(){
+  var v=vid;
+  if(!v)return;
+  vid=null;
+  clearInterval(v.timer);
+  if(v.rec&&v.rec.state!=='inactive')v.rec.stop();
+  vidFree(v);
+  document.getElementById('vidView').textContent='';
+  document.getElementById('vidBox').style.display='none';
+  if(v.url){var u=v.url;setTimeout(function(){URL.revokeObjectURL(u);},60000);}
+  showFrame(v.idx);
+  if(v.playing)play();
+};
+/* 作成中に画面が裏に回るとタイマーが間引かれて動画が崩れるため中止する */
+document.addEventListener('visibilitychange',function(){
+  if(document.hidden&&vid&&!vid.blob){closeVideo();toast('動画の作成を中止しました');}
+});
 
 /* ── 初期化: 前回の表示状態を復元 ── */
 (function(){
