@@ -998,6 +998,13 @@ document.addEventListener('visibilitychange',function(){
 window.addEventListener('online',function(){twObsFetch();twLoad();});
 
 /* ── メイン: フレーム構築 ── */
+/* レーダーのコマ間隔。全球は衛星が10分間隔で表示範囲がレーダーより長くなり、
+   前半でレーダーが止まって見えるため、衛星と同じ間隔にそろえる */
+function getRadarStepSec(satStepSec){
+  if(currentArea==='fd')return satStepSec;
+  return Math.max(1,Math.round(timeRangeHours*3600/(FIXED_FRAME_COUNT*RADAR_INT)))*RADAR_INT;
+}
+
 function buildFrames(preserveView){
   if(isLoading)return;
   isLoading=true;pause();cleanup();
@@ -1010,10 +1017,9 @@ function buildFrames(preserveView){
 
   var lead=isHistoricalMode()?0:LEAD_SEC;
   /* フレーム数固定・ステップ間隔を時間範囲に合わせて伸縮 → 総レイヤ数を12+12に保つ */
-  var radarFactor=Math.max(1,Math.round(timeRangeHours*3600/(FIXED_FRAME_COUNT*RADAR_INT)));
-  var radarStepSec=radarFactor*RADAR_INT;
   var satFactor=Math.max(1,Math.round(timeRangeHours*3600/(FIXED_FRAME_COUNT*params.interval)));
   var satStepSec=satFactor*params.interval;
+  var radarStepSec=getRadarStepSec(satStepSec);
 
   var bt=getHistoricalBaseTime(lead,radarStepSec);
   latestRadarTime=bt;
@@ -1059,8 +1065,7 @@ function autoLoop(){
   var satFactor=Math.max(1,Math.round(timeRangeHours*3600/(FIXED_FRAME_COUNT*params.interval)));
   var newSat=getBaseTime(LEAD_SEC,satFactor*params.interval);
   var satChanged=!latestSatTime||newSat.getTime()!==latestSatTime.getTime();
-  var radarFactor=Math.max(1,Math.round(timeRangeHours*3600/(FIXED_FRAME_COUNT*RADAR_INT)));
-  var newR=getBaseTime(LEAD_SEC,radarFactor*RADAR_INT);
+  var newR=getBaseTime(LEAD_SEC,getRadarStepSec(satFactor*params.interval));
   var radarChanged=!latestRadarTime||newR.getTime()!==latestRadarTime.getTime();
   if(satChanged||radarChanged)buildFrames(true);
   scheduleAuto();
