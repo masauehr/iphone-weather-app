@@ -1823,9 +1823,9 @@ function vidRecord(v){
     var mime=(v.rec.mimeType||type||'video/webm').split(';')[0];
     vidDone(v,new Blob(chunks,{type:mime}));
   };
-  /* コマごとの表示時間は画面の再生と同じ（最後のコマは1秒） */
+  /* どのコマも画面の再生速度と同じ長さ（画面のように最後で1秒止めると、短い動画では約4分の1が静止画になる） */
   var ends=[],total=0,i;
-  for(i=0;i<v.frames.length;i++){total+=i===v.frames.length-1?1000:SPEEDS[speedIdx];ends.push(total);}
+  for(i=0;i<v.frames.length;i++){total+=SPEEDS[speedIdx];ends.push(total);}
   vidMsg('録画中（約'+Math.ceil(total/1000)+'秒）');
   v.rec.start();
   var t0=Date.now();
