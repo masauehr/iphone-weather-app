@@ -37,6 +37,7 @@ select{padding:3px 4px;border:1px solid #4a90e2;background:#1a3a5c;color:#e0e0e0
 .leg-row{display:flex;align-items:center;gap:5px;margin-bottom:1px}
 .leg-sw{width:22px;height:13px;flex-shrink:0;border:1px solid rgba(255,255,255,0.2)}
 .leg-lb{font-size:11px;color:#e0e0e0;min-width:24px}
+#toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:3000;background:rgba(10,30,60,0.94);border:1px solid #4a90e2;border-radius:8px;padding:8px 14px;font-size:13px;display:none;pointer-events:none;text-align:center;max-width:90%}
 /* 幅の広い画面では地図を後ろに回し、再生操作を上の操作パネル直下に置く */
 @media (min-width:768px){
   #map{order:1}
@@ -87,6 +88,9 @@ select{padding:3px 4px;border:1px solid #4a90e2;background:#1a3a5c;color:#e0e0e0
     </select>
     <span id="autoStatus">🔄 AUTO</span>
     <button id="legendBtn" onclick="toggleLegend()" title="降水強度凡例">凡</button>
+    <span class="sep">|</span>
+    <button onclick="copyShot()" title="表示中の地図を画像としてクリップボードにコピー">コピー</button>
+    <button onclick="saveShot()" title="表示中の地図を画像として保存">保存</button>
   </div>
   <div class="ctrl-row">
     <div class="btn-group">
@@ -128,6 +132,7 @@ select{padding:3px 4px;border:1px solid #4a90e2;background:#1a3a5c;color:#e0e0e0
 </div>
 
 <div id="map"></div>
+<div id="toast"></div>
 
 <div id="bottom">
   <div id="sliderRow">
@@ -231,6 +236,7 @@ if(window.ResizeObserver){
 /* 2026-08-28のCARTOポリシー変更でAPIキー必須化（無料枠: 月500万リクエスト） */
 L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}.png?key={key}',{
   maxZoom:19,
+  crossOrigin:'anonymous',
   subdomains:['a','b','c','d'],
   attribution:'© CARTO | データ: 気象庁',
   key:'cb1_4108_1_936707f67d4427e512a7d29c'
@@ -246,7 +252,7 @@ map.getPane('coastPane').style.zIndex = 600;
 map.getPane('coastPane').style.pointerEvents = 'none';
 
 var osmLayer=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
-  maxZoom:18,attribution:'© OpenStreetMap contributors'
+  maxZoom:18,crossOrigin:'anonymous',attribution:'© OpenStreetMap contributors'
 });
 
 /* ── 海岸線（GitHub Raw から fetch で動的取得）── */
@@ -331,7 +337,7 @@ function makeSatLayer(f,band){
   var l=L.tileLayer(satUrl(f.area,fmtUtc(f.time),band),{
     minNativeZoom:f.nativeZoom,maxNativeZoom:f.nativeZoom,
     minZoom:5,maxZoom:12,opacity:0,
-    updateWhenIdle:false,keepBuffer:1,pane:'satPane'
+    updateWhenIdle:false,keepBuffer:1,pane:'satPane',crossOrigin:'anonymous'
   });
   l.on('tileload',function(){reapplyOpacity();});
   l.on('load',function(){reapplyOpacity();});
@@ -341,7 +347,7 @@ function makeRadarLayer(ymdhms,nMax){
   var l=L.tileLayer(radarUrl(ymdhms),{
     minNativeZoom:4,maxNativeZoom:nMax||10,
     minZoom:5,maxZoom:12,opacity:0,
-    updateWhenIdle:false,keepBuffer:1,pane:'radarPane'
+    updateWhenIdle:false,keepBuffer:1,pane:'radarPane',crossOrigin:'anonymous'
   });
   l.on('tileload',function(e){
     e.tile.style.imageRendering='pixelated';
@@ -519,6 +525,7 @@ function probe(area,band,candidates,onDone){
   candidates.forEach(function(f){
     var ymdhms=fmtUtc(f.time);
     var img=new Image(),done=false;
+    img.crossOrigin='anonymous';
     function resolve(ok){
       if(done)return;done=true;
       if(ok)valid.push(f);
@@ -547,6 +554,7 @@ function probeRadar(candidates,onDone){
       ymdhms+'/none/'+ymdhms+'/surf/hrpns/'+
       p.zoom+'/'+p.x+'/'+p.y+'.png';
     var img=new Image(),done=false;
+    img.crossOrigin='anonymous';
     function resolve(ok){
       if(done)return;done=true;
       if(ok)valid.push(f);
@@ -669,7 +677,7 @@ function twLoad(){
     for(i=0;i<idx.frames.length;i++){
       var f=idx.frames[i];
       if(have[f.file])continue;
-      var layer=L.imageOverlay(TW_BASE+f.file,idx.bounds,{pane:'twPane',opacity:0,interactive:false});
+      var layer=L.imageOverlay(TW_BASE+f.file,idx.bounds,{pane:'twPane',opacity:0,interactive:false,crossOrigin:'anonymous'});
       layer.addTo(map);
       twFrames.push({t:Date.parse(f.t),file:f.file,layer:layer});
     }
@@ -1524,6 +1532,222 @@ window.onSpeedChange=function(v){
 window.onSlider=function(v){
   pause();pauseAt=Date.now();updateAutoUI();
   showFrame(parseInt(v,10));
+};
+
+/* ── 画像のコピー・保存 ── */
+/* ブラウザには画面をそのまま撮る機能がないため、地図の各レイヤーを順に canvas へ描いて合成する */
+var SHOT_PANES=['tilePane','satPane','radarPane','twPane','coastPane','markerPane'];
+var toastTimer=null;
+function toast(msg){
+  var el=document.getElementById('toast');
+  el.textContent=msg;el.style.display='block';
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(function(){el.style.display='none';},2500);
+}
+/* 親要素までの不透明度を掛け合わせる */
+function shotOpacity(el,stop){
+  var o=1;
+  while(el&&el!==stop){o*=parseFloat(getComputedStyle(el).opacity);el=el.parentNode;}
+  return o;
+}
+function shotImages(ctx,pane,origin){
+  var imgs=pane.querySelectorAll('img'),i;
+  ctx.imageSmoothingEnabled=pane!==map.getPane('radarPane');
+  for(i=0;i<imgs.length;i++){
+    var im=imgs[i];
+    if(!im.complete||!im.naturalWidth)continue;
+    if(getComputedStyle(im).visibility==='hidden')continue;
+    var o=shotOpacity(im,pane);
+    if(o<=0)continue;
+    var r=im.getBoundingClientRect();
+    ctx.globalAlpha=o;
+    ctx.drawImage(im,r.left-origin.left,r.top-origin.top,r.width,r.height);
+  }
+  ctx.globalAlpha=1;
+  ctx.imageSmoothingEnabled=true;
+}
+/* 海岸線（SVG）: path の d をそのまま canvas に描く */
+function shotPaths(ctx,pane,origin){
+  var svgs=pane.querySelectorAll('svg'),i,j;
+  for(i=0;i<svgs.length;i++){
+    var vb=svgs[i].viewBox.baseVal,r=svgs[i].getBoundingClientRect();
+    if(!vb||!vb.width)continue;
+    ctx.save();
+    ctx.translate(r.left-origin.left-vb.x,r.top-origin.top-vb.y);
+    var paths=svgs[i].querySelectorAll('path');
+    for(j=0;j<paths.length;j++){
+      var d=paths[j].getAttribute('d');
+      if(!d)continue;
+      ctx.strokeStyle=paths[j].getAttribute('stroke')||'#00cc44';
+      ctx.lineWidth=parseFloat(paths[j].getAttribute('stroke-width'))||1;
+      ctx.globalAlpha=parseFloat(paths[j].getAttribute('stroke-opacity'))||1;
+      ctx.lineJoin='round';ctx.lineCap='round';
+      ctx.stroke(new Path2D(d));
+    }
+    ctx.restore();
+  }
+}
+/* アメダス・台湾観測: 矢羽・静穏の丸・数値ラベル */
+function shotMarkers(ctx,pane,origin){
+  var svgs=pane.querySelectorAll('svg'),i;
+  for(i=0;i<svgs.length;i++){
+    var svg=svgs[i],r=svg.getBoundingClientRect();
+    var shape=svg.querySelector('polygon,circle');
+    if(!shape)continue;
+    ctx.save();
+    ctx.translate(r.left-origin.left+r.width/2,r.top-origin.top+r.height/2);
+    ctx.fillStyle=shape.getAttribute('fill');
+    ctx.strokeStyle=shape.getAttribute('stroke');
+    ctx.lineWidth=parseFloat(shape.getAttribute('stroke-width'))||1;
+    ctx.beginPath();
+    if(shape.tagName.toLowerCase()==='circle'){
+      ctx.arc(0,0,parseFloat(shape.getAttribute('r')),0,Math.PI*2);
+    }else{
+      var t=svg.style.transform||'',k=t.indexOf('rotate(');
+      if(k>=0)ctx.rotate(parseFloat(t.slice(k+7))*Math.PI/180);
+      ctx.scale(1.4,1.4);
+      ctx.translate(-6,-10);
+      ctx.moveTo(6,0);ctx.lineTo(0,20);ctx.lineTo(6,15);ctx.lineTo(12,20);ctx.closePath();
+    }
+    ctx.fill();ctx.stroke();
+    ctx.restore();
+  }
+  var walker=document.createTreeWalker(pane,NodeFilter.SHOW_TEXT),node,range=document.createRange();
+  while((node=walker.nextNode())){
+    var text=node.nodeValue.trim();
+    if(!text)continue;
+    range.selectNodeContents(node);
+    var b=range.getBoundingClientRect(),st=getComputedStyle(node.parentNode);
+    ctx.font=st.fontWeight+' '+st.fontSize+' '+st.fontFamily;
+    ctx.textAlign='left';ctx.textBaseline='middle';ctx.lineJoin='round';
+    ctx.lineWidth=2.5;
+    ctx.strokeStyle=st.textShadow.indexOf('rgb(255, 255, 255)')>=0?'#fff':'#000';
+    var x=b.left-origin.left,y=b.top-origin.top+b.height/2;
+    ctx.strokeText(text,x,y);
+    ctx.fillStyle=st.color;
+    ctx.fillText(text,x,y);
+  }
+}
+/* 凡例を表示中なら画像にも入れる */
+function shotLegend(ctx,h){
+  var panel=document.getElementById('legendPanel');
+  if(getComputedStyle(panel).display==='none')return;
+  var rows=panel.querySelectorAll('.leg-row'),i;
+  var ph=rows.length*14+22,x=6,y=h-ph-6;
+  ctx.fillStyle='rgba(10,30,60,0.93)';ctx.fillRect(x,y,64,ph);
+  ctx.textAlign='left';ctx.textBaseline='middle';
+  ctx.font='11px sans-serif';ctx.fillStyle='#90caf9';ctx.fillText('mm/h',x+8,y+11);
+  for(i=0;i<rows.length;i++){
+    var ry=y+22+i*14;
+    ctx.fillStyle=rows[i].querySelector('.leg-sw').style.backgroundColor;
+    ctx.fillRect(x+8,ry,18,12);
+    ctx.fillStyle='#e0e0e0';
+    ctx.fillText(rows[i].querySelector('.leg-lb').textContent,x+31,ry+6);
+  }
+}
+/* 幅に収まるように文字列を折り返す */
+function shotWrap(ctx,text,maxW){
+  var lines=[],line='',i;
+  for(i=0;i<text.length;i++){
+    if(line&&ctx.measureText(line+text[i]).width>maxW){lines.push(line);line='';}
+    line+=text[i];
+  }
+  if(line)lines.push(line);
+  return lines;
+}
+/* 観測時刻の見出し */
+function shotTitle(){
+  var parts=[];
+  var f=satFrames[currentIdx];
+  function hm(d){return pad2(d.getHours())+':'+pad2(d.getMinutes());}
+  if(displayMode!=='radar')parts.push('衛星('+document.getElementById('b'+currentBand).textContent+') '+hm(f.time));
+  if(displayMode!=='sat'&&prevRadarIdx>=0&&radarFrames[prevRadarIdx])parts.push('レーダー '+hm(radarFrames[prevRadarIdx].time));
+  var d=f.time;
+  return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate())+' '+parts.join(' / ')+' JST';
+}
+function makeShot(){
+  var mapEl=document.getElementById('map');
+  var rect=mapEl.getBoundingClientRect();
+  var origin={left:rect.left+mapEl.clientLeft,top:rect.top+mapEl.clientTop};
+  var w=mapEl.clientWidth,h=mapEl.clientHeight;
+  /* iPhoneのメモリと canvas の上限を考えて約800万画素までに抑える */
+  var scale=Math.min(window.devicePixelRatio||1,2,Math.sqrt(8000000/(w*(h+80))));
+  var cv=document.createElement('canvas'),ctx=cv.getContext('2d');
+  /* 出典（地図右下の表示と同じ内容。先頭の Leaflet 表記は除く） */
+  var attr=map.attributionControl.getContainer().textContent;
+  attr=attr.slice(attr.indexOf('|')+1).trim()+'（気象庁などのデータを加工して作成）';
+  ctx.font='10px sans-serif';
+  var lines=shotWrap(ctx,attr,w-12);
+  var headH=22,footH=lines.length*13+6;
+  cv.width=Math.round(w*scale);
+  cv.height=Math.round((h+headH+footH)*scale);
+  ctx.scale(scale,scale);
+  ctx.fillStyle='#0f3460';ctx.fillRect(0,0,w,h+headH+footH);
+  ctx.save();
+  ctx.translate(0,headH);
+  ctx.beginPath();ctx.rect(0,0,w,h);ctx.clip();
+  ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);
+  SHOT_PANES.forEach(function(name){
+    var pane=map.getPane(name);
+    if(!pane)return;
+    if(name==='coastPane')shotPaths(ctx,pane,origin);
+    else if(name==='markerPane')shotMarkers(ctx,pane,origin);
+    else shotImages(ctx,pane,origin);
+  });
+  shotLegend(ctx,h);
+  ctx.restore();
+  ctx.textAlign='left';ctx.textBaseline='middle';
+  ctx.fillStyle='#e0e0e0';ctx.font='bold 12px sans-serif';
+  ctx.fillText(shotTitle(),6,headH/2);
+  ctx.font='10px sans-serif';
+  lines.forEach(function(t,i){ctx.fillText(t,6,headH+h+10+i*13);});
+  return cv;
+}
+/* Safari はタップの直後でないとコピー・共有ができないため、同期的に PNG を作る */
+function shotBlob(){
+  var bin=atob(makeShot().toDataURL('image/png').split(',')[1]);
+  var buf=new Uint8Array(bin.length),i;
+  for(i=0;i<bin.length;i++)buf[i]=bin.charCodeAt(i);
+  return new Blob([buf],{type:'image/png'});
+}
+function shotReady(){
+  if(isLoading||currentIdx<0||!satFrames[currentIdx]){toast('読み込みが終わってから操作してください');return false;}
+  return true;
+}
+function shotName(){
+  var d=satFrames[currentIdx].time;
+  return 'weather_'+d.getFullYear()+pad2(d.getMonth()+1)+pad2(d.getDate())+'_'+pad2(d.getHours())+pad2(d.getMinutes())+'.png';
+}
+window.copyShot=function(){
+  if(!shotReady())return;
+  if(!navigator.clipboard||!navigator.clipboard.write||!window.ClipboardItem){
+    toast('このブラウザは画像のコピーに対応していません');return;
+  }
+  try{
+    navigator.clipboard.write([new ClipboardItem({'image/png':shotBlob()})])
+      .then(function(){toast('画像をコピーしました');},function(){toast('コピーできませんでした');});
+  }catch(e){toast('画像を作れませんでした');}
+};
+function shotDownload(blob,name){
+  var url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download=name;
+  document.body.appendChild(a);a.click();document.body.removeChild(a);
+  setTimeout(function(){URL.revokeObjectURL(url);},60000);
+  toast('画像を保存しました');
+}
+window.saveShot=function(){
+  if(!shotReady())return;
+  var blob,name=shotName();
+  try{blob=shotBlob();}catch(e){toast('画像を作れませんでした');return;}
+  /* スマホは共有シート（写真に保存など）、PCはダウンロード */
+  var file=window.File?new File([blob],name,{type:'image/png'}):null;
+  if(file&&window.matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[file]})){
+    navigator.share({files:[file]}).catch(function(e){
+      if(e.name!=='AbortError')shotDownload(blob,name);
+    });
+    return;
+  }
+  shotDownload(blob,name);
 };
 
 /* ── 初期化: 前回の表示状態を復元 ── */
